@@ -1,37 +1,51 @@
-from getpass import getpass
+import getpass
+import os
+import sys
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from core.auth import get_password_hash
-from core.database import Base, SessionLocal, engine, ensure_admin_schema
+from core.database import SessionLocal
 from models import models
+
+MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_BYTES = 72
+
+
+def read_password() -> str:
+    password = os.getenv("ADMIN_PASSWORD") or getpass.getpass("Administrator password (12-72 characters): ")
+    if os.getenv("ADMIN_PASSWORD") is None:
+        confirmation = getpass.getpass("Confirm password: ")
+        if password != confirmation:
+            sys.exit("Passwords do not match.")
+    if len(password) < MIN_PASSWORD_LENGTH or len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        sys.exit(f"Password must be {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_BYTES} bytes long.")
+    return password
 
 
 def provision_admin():
-    Base.metadata.create_all(bind=engine)
-    ensure_admin_schema()
-
-    username = input("Administrator username: ").strip()
-    if len(username) < 2 or len(username) > 64:
-        raise SystemExit("Username must contain between 2 and 64 characters.")
-
-    password = getpass("New administrator password (12-72 characters): ")
-    confirmation = getpass("Confirm password: ")
-    if password != confirmation:
-        raise SystemExit("Passwords did not match.")
-    if len(password) < 12 or len(password) > 72 or len(password.encode("utf-8")) > 72:
-        raise SystemExit("Password must contain 12-72 characters and use at most 72 UTF-8 bytes.")
+    username = (os.getenv("ADMIN_USERNAME") or input("Administrator username: ")).strip()
+    if not username:
+        sys.exit("Administrator username is required.")
+    password_hash = get_password_hash(read_password())
 
     db = SessionLocal()
     try:
-        user = db.query(models.User).filter(models.User.username == username).first()
-        if user is None:
-            user = models.User(username=username)
-            db.add(user)
-        user.password_hash = get_password_hash(password)
-        user.role = "admin"
-        user.status = "active"
-        user.token_version = (user.token_version or 0) + 1
+        admin = db.query(models.User).filter(models.User.username == username).first()
+        if admin:
+            admin.password_hash = password_hash
+            admin.role = "admin"
+            admin.status = "active"
+            admin.token_version = (admin.token_version or 0) + 1
+            print(f"Updated administrator {username}. Existing sessions were revoked.")
+        else:
+            db.add(models.User(username=username, password_hash=password_hash, role="admin", status="active"))
+            print(f"Created administrator {username}.")
         db.commit()
-        print(f"Administrator '{username}' is ready. No password was printed or stored in application output.")
     finally:
         db.close()
 
