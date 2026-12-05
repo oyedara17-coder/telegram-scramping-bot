@@ -3,9 +3,13 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { ShieldCheck, Zap, Terminal, ArrowRight, Phone, Key, Lock, User } from 'lucide-react';
+import { ShieldCheck, Terminal, ArrowRight, Phone, Key, Lock, User } from 'lucide-react';
 
-import { apiFetch } from '@/utils/api';
+import { apiFetch, getApiUrl, getErrorDetail, readApiBody } from '@/utils/api';
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
 
 export default function TelegramLoginPage() {
   const [loginMode, setLoginMode] = useState<'admin' | 'telegram'>('admin');
@@ -35,23 +39,22 @@ export default function TelegramLoginPage() {
       formData.append('username', username);
       formData.append('password', adminPassword);
 
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'https://oyedara17-stepyzoid-backend.hf.space';
-      const response = await fetch(`${apiBase}/api/users/login`, {
+      const response = await fetch(`${getApiUrl()}/api/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData.toString(),
       });
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || 'Invalid username or password.');
+      const data = await readApiBody(response);
+      const token = typeof data.access_token === 'string' ? data.access_token : '';
+      if (!response.ok || data.role !== 'admin' || !token) {
+        throw new Error(getErrorDetail(data, 'Administrator access is required.'));
       }
 
-      const data = await response.json();
-      localStorage.setItem('token', data.access_token);
-      router.push('/dashboard');
-    } catch (err: any) {
-      setError(err.message.toUpperCase());
+      localStorage.setItem('token', token);
+      router.push('/dashboard/admin');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Administrator sign-in failed.').toUpperCase());
     } finally {
       setLoading(false);
     }
@@ -69,16 +72,18 @@ export default function TelegramLoginPage() {
         body: JSON.stringify({ phone }),
       });
 
+      const data = await readApiBody(response);
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.detail || 'Failed to send verification code.');
+        throw new Error(getErrorDetail(data, 'Failed to send verification code.'));
+      }
+      if (typeof data.phone_code_hash !== 'string') {
+        throw new Error('No verification code was issued. Try again.');
       }
 
-      const data = await response.json();
       setPhoneCodeHash(data.phone_code_hash);
       setStep(2);
-    } catch (err: any) {
-      setError(err.message.toUpperCase());
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to send verification code.').toUpperCase());
     } finally {
       setLoading(false);
     }
@@ -95,23 +100,23 @@ export default function TelegramLoginPage() {
         body: JSON.stringify({ phone: phone.trim(), code, phone_code_hash: phoneCodeHash, password }),
       });
 
+      const data = await readApiBody(response);
       if (!response.ok) {
-        const data = await response.json();
-        const errorDetail = data.detail || 'Invalid verification code.';
-        
+        const errorDetail = getErrorDetail(data, 'Invalid verification code.');
         if (errorDetail.includes('2FA') || errorDetail.includes('password')) {
-           setStep(3);
-           return;
+          setStep(3);
+          return;
         }
-        
         throw new Error(errorDetail);
       }
 
-      const data = await response.json();
+      if (typeof data.access_token !== 'string') {
+        throw new Error('Sign-in did not return a session. Try again.');
+      }
       localStorage.setItem('token', data.access_token);
       router.push('/dashboard');
-    } catch (err: any) {
-      setError(err.message.toUpperCase());
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Telegram authentication failed.').toUpperCase());
     } finally {
       setLoading(false);
     }
