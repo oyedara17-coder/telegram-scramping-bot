@@ -4,7 +4,7 @@ import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { ArrowRight, LoaderCircle, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { getApiUrl } from '@/utils/api';
+import { getApiUrl, getErrorDetail, readApiBody } from '@/utils/api';
 
 export default function AdminLoginPage() {
   const [username, setUsername] = useState('');
@@ -24,11 +24,12 @@ export default function AdminLoginPage() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: credentials.toString(),
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || result.role !== 'admin') {
-        throw new Error(result.detail || 'Administrator access is required.');
+      const result = await readApiBody(response);
+      const token = typeof result.access_token === 'string' ? result.access_token : '';
+      if (!response.ok || result.role !== 'admin' || !token) {
+        throw new Error(getErrorDetail(result, 'Administrator access is required.'));
       }
-      localStorage.setItem('token', result.access_token);
+      localStorage.setItem('token', token);
       router.replace('/dashboard/admin');
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to sign in.');

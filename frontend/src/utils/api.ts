@@ -4,6 +4,27 @@ export const getApiUrl = () => {
   return process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
 };
 
+export type ApiBody = Record<string, unknown>;
+
+export const readApiBody = async (response: Response): Promise<ApiBody> => {
+  const text = await response.text();
+  let parsed: unknown = {};
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    if (response.status >= 500) {
+      throw new Error(
+        `The backend is unavailable (HTTP ${response.status}). It may be starting, sleeping, or in error. Check the backend deployment and try again.`,
+      );
+    }
+    throw new Error('The backend returned an unexpected response. Try again.');
+  }
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as ApiBody) : {};
+};
+
+export const getErrorDetail = (body: ApiBody, fallback: string) =>
+  typeof body.detail === 'string' ? body.detail : fallback;
+
 export const apiFetch = async (endpoint: string, options: RequestInit = {}) => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
   const baseUrl = getApiUrl();
