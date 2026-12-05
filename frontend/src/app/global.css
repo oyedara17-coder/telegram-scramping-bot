@@ -54,7 +54,7 @@
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     background-color: #050a12;
-    background-image: url('/bg.jpg');
+    background-image: url('/bg-network.png');
     background-size: cover;
     background-attachment: fixed;
     background-position: center;
